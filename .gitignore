@@ -11,6 +11,12 @@ harmony/.idea/
 harmony/build/
 harmony/entry/build/
 harmony/oh_modules/
+harmony-local/.hvigor/
+harmony-local/.idea/
+harmony-local/build/
+harmony-local/entry/build/
+harmony-local/oh_modules/
+harmony-local/local.properties
 *.hap
 *.hsp
 
