@@ -25,11 +25,15 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # ---------- 配置 ----------
-PLATFORM = os.environ.get("PLATFORM_BASE", "https://cuotiji-86791.app.workbuddy.host")
-APP_KEY = os.environ.get(
-    "WB_APP_KEY",
-    "",
-)
+# AI 通道：留空就是"不接 AI"。此时页面能正常录入、组卷、打印，只有「AI 解析 / 识题」不可用。
+# 要接自己的通道，在环境变量里给出：
+#   PLATFORM_BASE  你的 AI 网关地址，例如 https://ai.example.com
+#   WB_APP_KEY     该网关签发的应用 key
+PLATFORM = os.environ.get("PLATFORM_BASE", "").rstrip("/")
+APP_KEY = os.environ.get("WB_APP_KEY", "")
+
+AI_OFF = ("未配置 AI 通道：请设置环境变量 PLATFORM_BASE 与 WB_APP_KEY 后重启服务。"
+          "（不配也能用：录入、错题本、组卷、打印都正常，只有 AI 解析与识题不可用。）")
 PORT = int(os.environ.get("PORT", "8099"))
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("DATA_DIR", os.path.join(ROOT, "data"))
@@ -41,7 +45,7 @@ CHAT_MODELS = ["deepseek-v4.1-flash", "hy3"]
 OCR_MODELS = ["hy3", "glm-5.3-flash"]
 
 # 版本号：前端与后端必须同一批文件。改了任意一个 web/ 文件都往上加一位。
-BUILD = "2026-10-23.3"
+BUILD = "2026-12-13.1"
 
 # 前端文件体检：文件名 → [(特征串, 说明)]
 # 用途：升级时只覆盖了一部分文件（典型：只换了 books.js 没换 store.js），
@@ -316,6 +320,8 @@ def upsert_paper(row, pid=None):
 
 # ---------- AI 代理 ----------
 def platform_request(path, body, timeout=180):
+    if not PLATFORM or not APP_KEY:
+        raise RuntimeError(AI_OFF)
     req = urllib.request.Request(PLATFORM + path, data=json.dumps(body).encode(), method="POST")
     req.add_header("Content-Type", "application/json")
     req.add_header("x-wb-webapp-access-key", APP_KEY)
@@ -418,6 +424,7 @@ class H(BaseHTTPRequestHandler):
                 "photos": len(os.listdir(PHOTO_DIR)) if os.path.isdir(PHOTO_DIR) else 0,
                 "version": "1.0",
                 "build": BUILD,
+                "ai": bool(PLATFORM and APP_KEY),
                 "web_ok": web_ok,
                 "web_problems": problems,
             })
@@ -502,6 +509,8 @@ class H(BaseHTTPRequestHandler):
         b = self.body()
         messages = b.get("messages") or []
         models = [b["model"]] if b.get("model") else CHAT_MODELS
+        if not (PLATFORM and APP_KEY):
+            return self.j(400, {"error": AI_OFF})
         self.sse_start()
         try:
             for model in models:
@@ -533,6 +542,8 @@ class H(BaseHTTPRequestHandler):
         b = self.body()
         image = b.get("image") or ""
         prompt = b.get("prompt") or ""
+        if not (PLATFORM and APP_KEY):
+            return self.j(400, {"error": AI_OFF})
         text = collect_with_fallback([{
             "role": "user",
             "content": [

@@ -3,7 +3,6 @@
     "products": [
       {
         "name": "default",
-        "signingConfig": "default",
         "targetSdkVersion": "26.0.0",
         "compatibleSdkVersion": "26.0.0",
         "runtimeOS": "HarmonyOS",
@@ -23,21 +22,9 @@
         "name": "release"
       }
     ],
-    "signingConfigs": [
-      {
-        "name": "default",
-        "type": "HarmonyOS",
-        "material": {
-          "certpath": "C:\\Users\\diiyoo\\.ohos\\config\\default_cuoti-harmony_o5JEOehrAiv__uMMhvtgai6Yt27AllcomAPBKi-wHIQ=.cer",
-          "keyAlias": "debugKey",
-          "keyPassword": "0000001B0DD761952D5E254F15087554DF90BC41631E78805EDEC2A0D7225172B798CC2DA6B25C6AC7FF83",
-          "profile": "C:\\Users\\diiyoo\\.ohos\\config\\default_cuoti-harmony_o5JEOehrAiv__uMMhvtgai6Yt27AllcomAPBKi-wHIQ=.p7b",
-          "signAlg": "SHA256withECDSA",
-          "storeFile": "C:\\Users\\diiyoo\\.ohos\\config\\default_cuoti-harmony_o5JEOehrAiv__uMMhvtgai6Yt27AllcomAPBKi-wHIQ=.p12",
-          "storePassword": "0000001BF405F74E2F61238E36ED954F283DE16039AF72CA0122D599BE71F059897D9E2F2EF110886D7B15"
-        }
-      }
-    ]
+    // 签名不随仓库分发：在 DevEco Studio 里用自己的华为账号自动生成，
+    // 生成后 DevEco 会把本机路径写进这个文件，不要提交。
+    "signingConfigs": []
   },
   "modules": [
     {

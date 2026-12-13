@@ -3,12 +3,13 @@
    两台"设备"= 两个独立浏览器上下文（各自 IndexedDB），共用同一个 NAS。
    覆盖：NAS 建库 / 双设备同步 / 照片 / OCR / AI 解析 / 组卷 / 删除 / 三端布局 / 刷新持久化
    跑法：node verify-nas.js      端口不是 8099 时用 NAS_URL 覆盖
+        拍照用例需要一张本地题目照片，用 PHOTO=<绝对路径> 指定
    ============================================================= */
 const { chromium } = require('playwright');
 
 const URL = process.env.NAS_URL || 'http://127.0.0.1:8099/';
 const API = URL.replace(/\/$/, '');
-const PHOTO = 'C:/Users/diiyoo/AppData/Local/Temp/ocr-probe/single.jpg';
+const PHOTO = process.env.PHOTO || require('node:path').join(require('node:os').tmpdir(), 'cuoti-photo.jpg');
 
 let pass = 0, fail = 0;
 const fails = [];

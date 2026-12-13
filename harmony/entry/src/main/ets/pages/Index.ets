@@ -5,7 +5,9 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { promptAction } from '@kit.ArkUI';
 import { BusinessError } from '@kit.BasicServicesKit';
 
-const NAS_URL: string = 'http://192.168.1.6:8099/';
+// ↓↓↓ 改成你自己 NAS 的局域网地址：http://<NAS 的 IP>:<端口>/  （末尾的斜杠别丢）
+// 例：家里 NAS 是 192.168.1.50、端口用默认 8099，就写 'http://192.168.1.50:8099/'
+const NAS_URL: string = 'http://192.168.1.100:8099/';
 
 @Entry
 @Component

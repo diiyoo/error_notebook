@@ -14,6 +14,15 @@
     return { data: null, error: { message: msg } };
   }
 
+  /* 后端用 JSON 说明失败原因时，把它原样带给用户，别只报状态码 */
+  async function failText(res, label) {
+    try {
+      const j = await res.json();
+      if (j && j.error) return j.error;
+    } catch (e) { /* 非 JSON 响应，保留状态码 */ }
+    return label + ' 返回 ' + res.status;
+  }
+
   /* 统一的请求封装：网络异常也转成 {error}，不要抛出去打断同步流程 */
   async function req(path, body, opts) {
     const o = opts || {};
@@ -151,7 +160,7 @@
         body: JSON.stringify({ image: dataUrl, prompt: OCR_PROMPT, model }),
         signal: ctl.signal
       });
-      if (!res.ok) throw new Error('识别服务返回 ' + res.status);
+        if (!res.ok) throw new Error(await failText(res, '识别服务'));
       const j = await res.json();
       if (j && j.error) throw new Error(j.error);
       return (j && j.text) || '';
@@ -262,7 +271,7 @@
           body: JSON.stringify({ messages: analyzeBody(items), temperature: 0.4 }),
           signal: ctl.signal
         });
-        if (!res.ok) throw new Error('NAS 解析接口返回 ' + res.status);
+        if (!res.ok) throw new Error(await failText(res, 'NAS 解析接口'));
         answer = await readSSE(res, onProgress, ctl.signal);
       } catch (e) {
         if (e.name === 'AbortError') {

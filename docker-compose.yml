@@ -14,9 +14,10 @@ services:
     environment:
       PORT: "8099"
       DATA_DIR: /data
-      # 平台通道凭据已内置默认值；要换成别的应用时再打开下面两行
-      # PLATFORM_BASE: https://cuotiji-86791.app.workbuddy.host
-      # WB_APP_KEY: wbpk_xxxxxxxx
+      # AI 解析通道（可选）。不填也能用：录入、错题本、组卷、打印都正常，
+      # 只是「AI 解析 / 识题」会返回"未配置"。
+      # PLATFORM_BASE: https://your-ai-gateway.example.com
+      # WB_APP_KEY: your-app-key
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8099/api/health"]
       interval: 30s
