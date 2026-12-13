@@ -30,28 +30,6 @@
     return window.matchMedia('(max-width: 767.98px)').matches;
   }
 
-  /* 云端 SDK 的报错是英文（如 "verifyOtp requires exactly one of email or phone"），
-     家长看不懂，转成能照着做的中文；认不出的原样返回，便于排查。 */
-  function authErrText(e) {
-    const m = (e && e.message) || '';
-    /* 参数装配类错误不能被下面的正则吞掉，否则真 bug 会被伪装成"验证码不对" */
-    if (/requires exactly one|requires .*verificationId|requires a verificationToken/i.test(m)) {
-      return '登录参数异常（' + m + '），请把这个提示发给我';
-    }
-    /* 真机实测：验证码错误时后端回的是「无效的验证码%!(EXTRA string=rpc error...)」，
-       后半截是服务端格式化泄漏，不能原样给家长看 */
-    if (/无效的验证码|malformed jwt|InvalidArgument|rpc error/i.test(m)) {
-      return '验证码不正确或已失效，请重新获取';
-    }
-    if (/verification|invalid.*(code|token)|(code|token).*invalid|otp/i.test(m)) {
-      return '验证码不正确或已失效，请重新获取';
-    }
-    if (/too many|rate.?limit/i.test(m)) return '操作太频繁，请过一会儿再试';
-    if (/phone/i.test(m)) return '手机号没被接受，请检查号码后重新获取验证码';
-    if (/network|fetch|timeout/i.test(m)) return '网络不通，请检查网络后重试';
-    return m || '登录失败';
-  }
-
   function triggerCamera() {
     if (!camInput) return;
     try {
@@ -177,147 +155,111 @@
 
   /* ---------- 顶栏账号状态 ---------- */
   function updateChrome() {
-    const u = Store.S.user;
+    const connected = !!Store.S.user;
     const chip = $('#sync-chip');
     const btn = $('#auth-btn');
-    if (u) {
-      chip.textContent = Store.S.syncing ? '同步中…' : '云端已连接';
-      chip.style.color = 'var(--primary)';
-      chip.style.background = 'var(--primary-soft)';
-      btn.textContent = (u.name || u.email || '我的').slice(0, 6);
-      btn.classList.add('signed');
-      btn.onclick = () => Router.go('/settings');
-      $('#sb-user-name').textContent = u.name || u.email || '已登录';
-      $('#sb-user-sub').textContent = '云端同步已开启';
-      $('#sb-avatar').textContent = (u.name || u.email || 'U').slice(0, 1);
-    } else {
-      chip.textContent = DB.degraded ? '内存态' : '本机存储';
-      chip.style.color = '';
-      chip.style.background = '';
-      btn.textContent = '登录';
-      btn.classList.remove('signed');
-      btn.onclick = openLogin;
-      $('#sb-user-name').textContent = '本地模式';
-      $('#sb-user-sub').textContent = '未登录 · 数据存本机';
-      $('#sb-avatar').textContent = '本';
-    }
+
+    chip.textContent = Store.S.syncing ? '同步中…' : (connected ? 'NAS 已连接' : 'NAS 未连接');
+    chip.style.color = connected ? 'var(--primary)' : 'var(--danger)';
+    chip.style.background = connected ? 'var(--primary-soft)' : 'var(--danger-soft)';
+
+    btn.textContent = 'NAS';
+    btn.classList.add('signed');
+    btn.onclick = () => Router.go('/settings');
+
+    $('#sb-user-name').textContent = 'NAS 本机';
+    $('#sb-user-sub').textContent = Store.S.syncing
+      ? '正在同步…'
+      : (Store.S.lastSync ? '上次同步 ' + UI.fmtRel(Store.S.lastSync) : '数据存在 NAS 上');
+    $('#sb-avatar').textContent = 'N';
     $('#sb-user').onclick = () => Router.go('/settings');
   }
 
-  /* ---------- 登录 ---------- */
-  let pendingOtp = null;
-
-  function openLogin() {
-    pendingOtp = null;
-    /* 手机浏览器没有第二块屏可以扫自己，微信网页登录（qrconnect）只会给一张二维码。
-       普通手机浏览器不摆这条死路，直接用手机号；但微信内置浏览器里长按二维码可识别，
-       那条路仍然可用，所以保留。 */
-    const handset = isHandset();
-    const inWeChat = /MicroMessenger/i.test(navigator.userAgent);
-    const showWechat = !handset || inWeChat;
-    const wxPart = showWechat
-      ? '<div style="display:flex;align-items:center;gap:10px;margin:16px 0;color:var(--text-4);font-size:11px">' +
-          '<span style="flex:1;height:1px;background:var(--line)"></span>或<span style="flex:1;height:1px;background:var(--line)"></span></div>' +
-        '<button class="btn btn-ghost btn-lg btn-block" id="lg-wx" type="button">微信扫码登录</button>' +
-        '<div class="tiny muted" style="margin-top:12px;line-height:1.7">' +
-          (inWeChat && handset
-            ? '微信里打开的话，二维码可以长按识别；也可以直接用上面的手机号登录。'
-            : '会打开微信扫码页，用手机微信扫一下即可，扫完本机自动登录。') +
-        '</div>'
-      : '<div class="tiny muted" style="margin-top:16px;line-height:1.8">' +
-          '手机上用手机号登录，不用扫码；微信扫码登录只在电脑上出现。' +
-        '</div>';
+  /* ---------- NAS 连接信息 ----------
+     内网单机部署没有「登录」这一步：手机和电脑打开同一个地址，看到的就是同一份
+     SQLite 里的数据。这里只说清楚数据落在哪、通不通。 */
+  async function openNasInfo() {
+    let info = null;
+    try { info = await C.db.health(); } catch (e) { /* 下面按失败展示 */ }
+    const h = (info && info.data) || null;
+    const ok = !!(h && h.ok);
 
     UI.openDlg({
-      title: '登录后同步错题',
-      sub: handset
-        ? '用手机号登录，换手机、换电脑都能接着看。不登录也能用，数据存在这台设备上。'
-        : '不登录也能用，数据存在这台设备上；登录后换手机、换电脑都能接着看。',
+      title: 'NAS 存储',
+      sub: ok ? '数据直接存在你家的 NAS 上，不经过任何云端账号。' : '连不上 NAS 后端，请确认容器在运行。',
       body:
-        '<div class="field"><label class="field-label">手机号</label>' +
-          '<input class="input" id="lg-phone" type="tel" maxlength="11" placeholder="11 位手机号" autocomplete="tel" inputmode="numeric"></div>' +
-        '<div style="display:flex;gap:10px;align-items:flex-start">' +
-          '<div class="field" style="flex:1"><label class="field-label">验证码</label>' +
-            '<input class="input" id="lg-code" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code" inputmode="numeric"></div>' +
-          '<button class="btn btn-soft" id="lg-send" type="button" style="margin-top:20px;flex:none">获取验证码</button>' +
+        '<div class="card card-pad" style="box-shadow:none;margin-bottom:12px">' +
+          '<div class="set-row" style="padding:6px 0;border-bottom:1px solid var(--line-soft)">' +
+            '<span class="set-main"><span class="set-t">访问地址</span>' +
+            '<span class="set-s">' + UI.esc(location.origin) + '</span></span>' +
+          '</div>' +
+          '<div class="set-row" style="padding:6px 0;border-bottom:1px solid var(--line-soft)">' +
+            '<span class="set-main"><span class="set-t">数据目录</span>' +
+            '<span class="set-s">' + UI.esc(ok ? h.data_dir : '未知') + '</span></span>' +
+          '</div>' +
+          '<div class="set-row" style="padding:6px 0">' +
+            '<span class="set-main"><span class="set-t">状态</span>' +
+            '<span class="set-s">' + (ok
+              ? '数据库正常 · 照片 ' + h.photos + ' 张'
+              : '后端无响应') + '</span></span>' +
+            '<span class="tag ' + (ok ? 'primary' : 'warn') + '">' + (ok ? '已连接' : '异常') + '</span>' +
+          '</div>' +
         '</div>' +
-        '<div class="field-error" id="lg-err"></div>' +
-        '<button class="btn btn-primary btn-lg btn-block" id="lg-submit" type="button">登录 / 注册</button>' +
-        wxPart,
-      actions: [],
-      onMount: ({ el, close }) => {
-        const err = el.querySelector('#lg-err');
-        const phone = el.querySelector('#lg-phone');
-        const code = el.querySelector('#lg-code');
-        const send = el.querySelector('#lg-send');
-
-        send.onclick = async () => {
-          const p = phone.value.trim();
-          if (!/^1\d{10}$/.test(p)) { err.textContent = '请输入 11 位手机号'; return; }
-          send.disabled = true; send.textContent = '发送中…';
-          try {
-            const { data, error } = await C.auth.sendPhoneCode(p);
-            if (error) throw error;
-            /* sendOtp 只回 { verificationId, isExistingUser }，不带手机号；
-               verifyOtp 却要求 email / phone 恰好有一个，所以这里必须自己补上 */
-            pendingOtp = Object.assign({ phone: p }, data);
-            err.textContent = '';
-            UI.toast('验证码已发送');
-            let left = 60;
-            send.textContent = left + ' 秒后重发';
-            const t = setInterval(() => {
-              left--;
-              if (left <= 0) { clearInterval(t); send.disabled = false; send.textContent = '重新获取'; }
-              else send.textContent = left + ' 秒后重发';
-            }, 1000);
-          } catch (e) {
-            send.disabled = false; send.textContent = '获取验证码';
-            err.textContent = authErrText(e);
-          }
-        };
-
-        el.querySelector('#lg-submit').onclick = async () => {
-          const p = phone.value.trim();
-          const v = code.value.trim();
-          if (!pendingOtp) { err.textContent = '先获取验证码'; return; }
-          if (pendingOtp.phone && pendingOtp.phone !== p) {
-            err.textContent = '手机号已改，请重新获取验证码';
-            return;
-          }
-          if (!/^\d{4,6}$/.test(v)) { err.textContent = '请输入验证码'; return; }
-          const btn = el.querySelector('#lg-submit');
-          btn.disabled = true; btn.textContent = '登录中…';
-          try {
-            const { data, error } = await C.auth.verifyPhoneCode(pendingOtp, v);
-            if (error) throw error;
-            awaiting = false;
-            Store.setUser(data.user || (data.session && data.session.user) || data);
-            close();
-            UI.toast('登录成功');
-            Store.sync();
-          } catch (e) {
-            err.textContent = authErrText(e);
-            btn.disabled = false; btn.textContent = '登录 / 注册';
-          }
-        };
-
-        const wxBtn = el.querySelector('#lg-wx');
-        if (wxBtn) wxBtn.onclick = async () => {
-          wxBtn.disabled = true;
-          wxBtn.textContent = '正在打开微信扫码页…';
-          try { await C.auth.signInWithWechat(); }
-          catch (e) {
-            err.textContent = e.message || '微信登录不可用';
-            wxBtn.disabled = false;
-            wxBtn.textContent = '微信扫码登录';
-          }
-        };
-      }
+        '<div class="tiny muted" style="line-height:1.8">' +
+          '手机和电脑在同一个 Wi-Fi 下打开上面这个地址，就是同一份数据。' +
+          'AI 解析和图片识题由 NAS 转发到平台通道，浏览器不直接连外网。' +
+        '</div>',
+      actions: [
+        { label: '立即同步', kind: 'btn-primary', onClick: () => Store.sync() }
+      ]
     });
   }
 
   /* ---------- 启动 ---------- */
-  let awaiting = false;
+
+  /* 文件版本自检
+     升级 NAS 时常常只覆盖了部分 web/ 文件（典型：换了 books.js 忘了 store.js），
+     界面看着是新版、点下去却毫无反应，还不报错。服务端会核对每个关键文件里的
+     特征串，这里把结果直接摆到页面顶上，别让人对着屏幕猜。 */
+  const WARN_ICO = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none;margin-top:1px">' +
+    '<path d="M12 3.2 21.5 20H2.5L12 3.2Z"/><path d="M12 9.5v4.7"/><circle cx="12" cy="17.4" r="0.9" fill="currentColor" stroke="none"/></svg>';
+
+  async function checkFiles() {
+    let h = null;
+    try {
+      const r = await C.db.health();
+      h = r && r.data;
+    } catch (e) { return null; }
+    window.__health = h || null;
+    const bar = $('#ver-banner');
+    if (!h || h.web_ok !== false) { if (bar) bar.hidden = true; return h; }
+    const list = h.web_problems || ['前端文件不是最新版'];
+    const short = list.slice(0, 2).join('；') + (list.length > 2 ? ' 等 ' + list.length + ' 处' : '');
+    if (bar) {
+      bar.innerHTML = WARN_ICO +
+        '<span style="flex:1;min-width:0">这几处前端文件不是新的，相关按钮会点了没反应：' +
+        UI.esc(short) + '</span>' +
+        '<button class="btn btn-sm btn-ghost" id="ver-how" type="button">怎么修</button>';
+      bar.hidden = false;
+      const how = $('#ver-how');
+      if (how) how.onclick = () => UI.openDlg({
+        title: '前端文件没更新完整',
+        sub: '服务端版本 ' + (h.build || '未知') + '，页面还是拼的新旧混装',
+        body: '<div class="small" style="line-height:1.9;color:var(--text-2)">' +
+          '多半是升级时只覆盖了几个文件。' +
+          '<br><br><b>一次修好：</b><br>' +
+          '1. 把整个 <code>web/</code> 目录覆盖到 NAS 上的 <code>cuoti-nas/web/</code>（不是挑文件）<br>' +
+          '2. 如果 <code>server.py</code> 也换过，Container Manager 里重新构建一次<br>' +
+          '3. 浏览器 Ctrl+F5 强刷<br><br>' +
+          '<b>服务端查出来的问题：</b><br>' +
+          list.map((x) => '· ' + UI.esc(x)).join('<br>') +
+          '</div>',
+        actions: [{ label: '知道了', kind: 'btn-primary' }]
+      });
+    }
+    return h;
+  }
 
   async function restoreAuth() {
     try {
@@ -341,8 +283,15 @@
     await Store.init();
     await restoreAuth();
     refreshCurrent();
+    checkFiles();   /* 不阻塞首屏，查出文件版本不一致就在顶部挂红条 */
 
-    if (Store.S.user) Store.sync();
+    if (Store.S.user) Store.sync({ silent: true });
+
+    /* 从后台切回来 / 网络恢复时补一次同步：另一台设备改过的东西能自动出现 */
+    window.addEventListener('online', () => { Store.queueSync(200); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') Store.queueSync(300);
+    });
 
     /* 断点变化时重绘（真正的自适应：布局由 CSS 完成，这里只处理视图差异） */
     let rt = null;
@@ -378,7 +327,7 @@
     /* 后台服务（若配置了 Service Worker 预缓存可在此注册；本期不引入构建） */
   }
 
-  window.App = { refreshCurrent, openLogin, render, boot };
+  window.App = { refreshCurrent, openNasInfo, render, boot, checkFiles };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);

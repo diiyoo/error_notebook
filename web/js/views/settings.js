@@ -1,7 +1,6 @@
 /* ========== 设置 / 我的 ========== */
 (function () {
   const V = window.Views = window.Views || {};
-  const C = window.Cuoti;
 
   function tier() {
     const w = window.innerWidth;
@@ -16,24 +15,21 @@
       const S = Store.S;
       const st = Store.stats();
       const t = tier();
-      const u = S.user;
+      const h = window.__health;
 
       return '<div class="page">' +
         '<div class="home-grid" style="margin-top:0">' +
 
           '<div class="home-col">' +
-            /* 账号 */
+            /* 存储位置 */
             '<section class="card card-pad">' +
               '<div style="display:flex;align-items:center;gap:13px">' +
-                '<div class="sb-avatar" style="width:46px;height:46px;font-size:16px">' +
-                  UI.esc(u ? ((u.name || u.email || 'U')[0]) : '本') + '</div>' +
+                '<div class="sb-avatar" style="width:46px;height:46px;font-size:16px">N</div>' +
                 '<div style="flex:1;min-width:0">' +
-                  '<div style="font-size:15px;font-weight:650">' + (u ? UI.esc(u.name || u.email || '已登录') : '本地模式') + '</div>' +
-                  '<div class="tiny muted" style="margin-top:2px">' + (u ? '错题会同步到云端，换设备可继续' : '数据只存在这台设备，换设备不会带走') + '</div>' +
+                  '<div style="font-size:15px;font-weight:650">NAS 本机</div>' +
+                  '<div class="tiny muted" style="margin-top:2px">手机、平板、电脑打开同一个地址，就是同一份数据</div>' +
                 '</div>' +
-                (u
-                  ? '<button class="btn btn-ghost btn-sm" id="logout" type="button">退出</button>'
-                  : '<button class="btn btn-primary btn-sm" id="login" type="button">登录</button>') +
+                '<span class="tag primary">局域网</span>' +
               '</div>' +
             '</section>' +
 
@@ -44,12 +40,17 @@
                 '<span class="set-main"><span class="set-t">数据概览</span>' +
                 '<span class="set-s">' + st.total + ' 道错题 · ' + st.analyzed + ' 道已解析 · ' + S.papers.length + ' 份试卷</span></span>' +
               '</div>' +
-              '<button class="set-row" id="do-sync" type="button"' + (u ? '' : ' disabled') + '>' +
+              '<button class="set-row" id="do-sync" type="button">' +
                 '<span class="set-ico">' + icon('cloud', 16) + '</span>' +
-                '<span class="set-main"><span class="set-t">立即同步云端</span>' +
-                '<span class="set-s">' + (u
-                  ? (S.lastSync ? '上次同步 ' + UI.fmtRel(S.lastSync) : '还没同步过')
-                  : '登录后可用') + '</span></span>' +
+                '<span class="set-main"><span class="set-t">立即同步到 NAS</span>' +
+                '<span class="set-s">' + (S.syncing ? '正在同步…'
+                  : (S.lastSync ? '上次同步 ' + UI.fmtRel(S.lastSync) : '还没同步过')) + '</span></span>' +
+                '<span class="set-go">' + icon('right', 15) + '</span>' +
+              '</button>' +
+              '<button class="set-row" id="nas-info" type="button">' +
+                '<span class="set-ico">' + icon('home', 16) + '</span>' +
+                '<span class="set-main"><span class="set-t">NAS 连接信息</span>' +
+                '<span class="set-s">' + UI.esc(location.host) + '</span></span>' +
                 '<span class="set-go">' + icon('right', 15) + '</span>' +
               '</button>' +
               '<button class="set-row" id="export" type="button">' +
@@ -60,20 +61,22 @@
               '</button>' +
               '<button class="set-row" id="wipe" type="button">' +
                 '<span class="set-ico" style="background:var(--danger-soft);color:var(--danger)">' + icon('trash', 16) + '</span>' +
-                '<span class="set-main"><span class="set-t" style="color:var(--danger)">清空本地数据</span>' +
-                '<span class="set-s">删除本机所有错题和试卷，不可恢复</span></span>' +
+                '<span class="set-main"><span class="set-t" style="color:var(--danger)">清空本机缓存</span>' +
+                '<span class="set-s">只删这台设备上的副本，NAS 上的数据不受影响</span></span>' +
                 '<span class="set-go">' + icon('right', 15) + '</span>' +
               '</button>' +
             '</section>' +
 
             /* 存储 */
             '<section class="card card-pad">' +
-              '<div class="sec-head"><div class="sec-title">存储方式</div>' +
-                '<span class="tag ' + (DB.degraded ? 'warn' : 'primary') + '">' + (DB.degraded ? '内存态' : 'IndexedDB') + '</span></div>' +
+              '<div class="sec-head"><div class="sec-title">数据存在哪</div>' +
+                '<span class="tag ' + (DB.degraded ? 'warn' : 'primary') + '">' + (DB.degraded ? '内存态' : '本机缓存') + '</span></div>' +
               '<div class="small" style="color:var(--text-2);line-height:1.9">' +
                 (DB.degraded
-                  ? '当前浏览器不允许本地数据库，数据只保存在内存里，刷新会丢。请退出无痕模式，或换一个浏览器。'
-                  : '题目、解析和试卷存在浏览器本地数据库；照片按原图压缩后单独存为二进制，不再受 5MB 限制。清缓存会丢，重要数据建议定期导出或用登录同步。') +
+                  ? '当前浏览器不允许本地数据库，界面会变慢但数据仍会写进 NAS。请退出无痕模式，或换一个浏览器。'
+                  : '题目、解析、试卷、照片全部写在你家 NAS 的 data 目录里；浏览器只留一份缓存，' +
+                    '打开页面就能立刻显示，断网也能翻已看过的内容。<br>' +
+                    '<span class="tiny muted">换设备不用登录，连同一个 Wi-Fi 打开 NAS 地址即可。</span>') +
               '</div>' +
             '</section>' +
           '</div>' +
@@ -93,6 +96,16 @@
               '</div>' +
             '</section>' +
 
+            /* 程序自检：
+               升级 NAS 时最常见的事故是"只覆盖了部分文件"，界面看着是新的、
+               点下去没反应。这里把服务端的文件体检结果摆出来，一眼能看出该补哪份。 */
+            '<section class="card card-pad">' +
+              '<div class="sec-head"><div class="sec-title">程序自检</div>' + auditTag(h) + '</div>' +
+              '<div id="audit-body">' + auditBody(h) + '</div>' +
+              '<button class="btn btn-soft btn-sm" id="recheck" type="button" style="margin-top:11px">' +
+                icon('refresh', 14) + ' 重新检测</button>' +
+            '</section>' +
+
             /* 打印 */
             '<section class="card card-pad">' +
               '<div class="sec-head"><div class="sec-title">打印小贴士</div></div>' +
@@ -110,7 +123,8 @@
               '</div>' +
               '<div class="about-name">错题训练</div>' +
               '<div class="about-desc">拍题收集 · AI 分步解析 · 自动归类<br>一键组卷 · A4 打印</div>' +
-              '<div class="tiny muted" style="margin-top:10px">v2.0 · 一套页面自适应三端</div>' +
+              '<div class="tiny muted" style="margin-top:10px">v2.1 · NAS 版 · 构建 ' +
+                UI.esc((h && h.build) || '—') + ' · 三端自适应</div>' +
             '</section>' +
           '</div>' +
 
@@ -119,20 +133,20 @@
     },
 
     mount(root) {
-      const login = root.querySelector('#login');
-      if (login) login.onclick = () => window.App.openLogin();
+      const info = root.querySelector('#nas-info');
+      if (info) info.onclick = () => window.App.openNasInfo();
 
-      const logout = root.querySelector('#logout');
-      if (logout) logout.onclick = async () => {
-        const ok = await UI.confirmDlg({ title: '退出登录？', desc: '退出后本地数据保留，只是不再同步。', okText: '退出' });
-        if (!ok) return;
-        try { await C.auth.signOut(); } catch (e) {}
-        Store.setUser(null);
-        UI.toast('已退出');
+      const re = root.querySelector('#recheck');
+      if (re) re.onclick = async () => {
+        re.disabled = true;
+        re.textContent = '检测中…';
+        const h = await window.App.checkFiles();
+        window.App.refreshCurrent();
+        UI.toast(h && h.web_ok === false ? '查出 ' + (h.web_problems || []).length + ' 处文件不是新版' : '检测通过');
       };
 
       const sync = root.querySelector('#do-sync');
-      if (sync && !sync.disabled) sync.onclick = () => Store.sync();
+      if (sync) sync.onclick = () => Store.sync();
 
       const exp = root.querySelector('#export');
       if (exp) exp.onclick = () => {
@@ -158,9 +172,11 @@
       const wipe = root.querySelector('#wipe');
       if (wipe) wipe.onclick = async () => {
         const ok = await UI.confirmDlg({
-          title: '清空本地数据？',
-          desc: '本机的 ' + Store.S.mistakes.length + ' 道错题和 ' + Store.S.papers.length + ' 份试卷都会删除，云端不受影响。',
-          okText: '全部删除', danger: true
+          title: '清空本机缓存？',
+          desc: '这台设备上缓存的 ' + Store.S.mistakes.length + ' 道错题和 ' + Store.S.papers.length +
+            ' 份试卷会被清掉，NAS 上的数据不动；下次打开会自动重新拉回来。如果要连 NAS 上的一起删，' +
+            '请在错题本里逐条删除。',
+          okText: '清空缓存', danger: true
         });
         if (!ok) return;
         await DB.clearAll();
@@ -169,12 +185,39 @@
         Store.S.currentId = null;
         Store.S.selection.clear();
         Store.emit();
-        UI.toast('已清空');
+        UI.toast('本机缓存已清空');
       };
     },
 
     onData() { window.App.refreshCurrent(); }
   };
+
+  function auditTag(h) {
+    if (!h) return '<span class="tag" id="audit-tag">未检测</span>';
+    if (h.web_ok === false) return '<span class="tag danger" id="audit-tag">' + (h.web_problems || []).length + ' 处待修</span>';
+    return '<span class="tag ok" id="audit-tag">通过</span>';
+  }
+
+  function auditBody(h) {
+    if (!h) {
+      return '<div class="small" style="color:var(--text-2);line-height:1.9">' +
+        '还没连上后端，点下面「重新检测」。</div>';
+    }
+    const list = h.web_problems || [];
+    const bad = h.web_ok === false;
+    return '<div class="small" style="color:var(--text-2);line-height:1.9">' +
+      '<div>构建 <b>' + UI.esc(h.build || '—') + '</b></div>' +
+      '<div style="margin-top:2px">数据目录 <span class="tiny muted">' + UI.esc(h.data_dir || '—') + '</span></div>' +
+      '<div style="margin-top:6px">前端文件：' +
+        (bad ? '<b style="color:var(--danger)">' + list.length + ' 处不是新版</b>' : '与后端同一批') + '</div>' +
+      (bad
+        ? '<div style="margin-top:7px;color:var(--danger);line-height:1.85">' +
+            list.map((x) => '· ' + UI.esc(x)).join('<br>') +
+            '<div class="tiny" style="margin-top:7px;color:var(--text-3)">修法：把整个 web 目录覆盖到 NAS 上，刷新页面。' +
+            '只覆盖一两个文件会出现「按钮点了没反应」。</div></div>'
+        : '') +
+      '</div>';
+  }
 
   function tierBox(name, range, on) {
     return '<div style="text-align:center;padding:8px 4px;border-radius:9px;border:1px solid ' +
