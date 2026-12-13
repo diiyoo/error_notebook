@@ -538,7 +538,7 @@
             /* 旧版 store.js 只认 opts.ids，传 items 会直接 return null，弹窗静默关掉、
                什么也不生成。这类"看着成功其实没存"的失败必须喊出来。 */
             if (typeof Store.normItems !== 'function') {
-              UI.toast('前端文件版本不一致：store.js 还是旧版，存不下跌式。请刷新页面（电脑 Ctrl+F5 / 手机下拉刷新）后重试。', 'err');
+              UI.toast('前端文件没更新完整：store.js 是旧版，存不下跌式。把整个 web 目录覆盖上去再刷新。', 'err');
               return false;
             }
             const t = el.querySelector('#pp-title').value.trim();

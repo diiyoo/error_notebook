@@ -1,0 +1,24 @@
+services:
+  cuoti:
+    build: .
+    image: cuoti-nas:1.0
+    container_name: cuoti-nas
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    volumes:
+      # 左边是 NAS 上的实际目录，右边固定为 /data，不要改
+      - ./data:/data
+      # 前端也挂进来：以后改 web/ 里的文件不用重建镜像，浏览器刷新就生效
+      - ./web:/app/web
+    environment:
+      PORT: "8099"
+      DATA_DIR: /data
+      # 平台通道凭据已内置默认值；要换成别的应用时再打开下面两行
+      # PLATFORM_BASE: https://cuotiji-86791.app.workbuddy.host
+      # WB_APP_KEY: wbpk_xxxxxxxx
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8099/api/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

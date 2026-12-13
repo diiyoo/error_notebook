@@ -106,6 +106,7 @@
     await DB.putMistake(row);
     S.mistakes.unshift(row);
     emit();
+    queueSync(500);
     return row;
   }
 
@@ -116,8 +117,14 @@
       const r = await attachPhoto(file);
       if (m.photoId) await DB.deletePhoto(m.photoId);
       m.photoId = r.photoId;
+      delete m.photoVer;        /* 换过图，下次推送要重新上传 */
+      delete m._photoData;
     }
-    if (patch.photoId !== undefined) m.photoId = patch.photoId;
+    if (patch.photoId !== undefined) {
+      if (patch.photoId) { m.photoId = patch.photoId; delete m.photoVer; }
+      /* 置空表示要删图：保留 photoVer，让 cloudRow 显式发 photo:null */
+      else m.photoId = null;
+    }
     ['subject', 'title', 'content', 'source', 'status', 'notes', 'analysis'].forEach((k) => {
       if (patch[k] !== undefined) m[k] = patch[k];
     });
@@ -125,8 +132,9 @@
     await DB.putMistake({ ...m });
     S.mistakes.sort((a, b) => b.updatedAt - a.updatedAt);
     emit();
-    /* 已同步过的题，改动回推云端（失败不阻塞本地） */
+    /* 已同步过的题，改动立刻回写 NAS；还没同步过的排进自动同步 */
     if (m.cloudId) pushOne(m).catch(() => {});
+    else queueSync(500);
     return m;
   }
 
@@ -198,7 +206,7 @@
        { type:'similar', fromId, question, answer, knowledge }   某道错题的相似练习（快照）
      相似题不是独立记录，必须把题干和答案存进试卷里；好处是原题以后改了/删了，
      这张卷子还是当初组的那份，打印出来不会变。
-     云端 papers 表没有 items 列，所以跟着 config(jsonb) 一起存。 */
+     mistakeIds 保留为「引用到的错题 id」，供旧数据与统计使用。 */
   function normItems(p) {
     if (Array.isArray(p.items) && p.items.length) return p.items;
     return (p.mistakeIds || []).map((id) => ({ type: 'mistake', id }));
@@ -228,7 +236,7 @@
     await DB.putPaper(row);
     S.papers.unshift(row);
     emit();
-    /* 已登录就顺手推到云端；失败不阻塞本地使用 */
+    /* 已连接就顺手推 NAS；失败不阻塞本地使用 */
     if (S.user) pushPaper(row).catch(() => {});
     return row;
   }
@@ -287,25 +295,54 @@
   }
 
   /* ---------- 云端同步 ----------
-     云端 mistakes 表的真实列（2026-10-23 用 describe_table 核对）：
-     id / owner_id / owner_name / subject / title / content / analysis / tags /
-     status / source / note / photo / created_at / updated_at
-     多带一个表里没有的字段，整条写入会被服务端拒绝（此前 note 列缺失，
-     导致每次上传都失败且错误被吞掉，两台设备因此永远同步不出数据）。 */
+     NAS 版：上云 = 写进 NAS 的 SQLite。字段与云版基本一致，但照片不走
+     base64 内联（那样一次同步要传几十 MB），而是 /api/photo/<文件> + photo_ver。 */
   function cloudRow(m) {
-    return {
+    const row = {
       subject: m.subject || '其他',
       title: m.title || '',
       content: m.content || '',
       status: m.status || '待复习',
       source: m.source || '网页',
       note: m.notes || '',
-      owner_name: (S.user && (S.user.name || S.user.email || S.user.phone)) || null,
       analysis: m.analysis ? JSON.stringify(m.analysis) : null,
       tags: (m.analysis && m.analysis.knowledge) || [],
-      photo: m._photoData || null,
       updated_at: new Date(m.updatedAt || Date.now()).toISOString()
     };
+    /* 只有真的需要传图时才带 photo：
+       - 有新照片待上传 → 带上 dataURL
+       - 本机已无照片但服务端有 → 显式给 null，让服务端删文件
+       其余情况一律不带这个键，避免每次改状态都把几百 KB 重传一遍。 */
+    if (m._photoData) row.photo = m._photoData;
+    else if (!m.photoId && m.photoVer) row.photo = null;
+    return row;
+  }
+
+  async function fetchPhoto(url, ver) {
+    try {
+      const res = await fetch(url + (ver ? '?v=' + ver : ''));
+      if (!res.ok) return null;
+      return await res.blob();
+    } catch (e) { return null; }
+  }
+
+  /* 把服务端的照片拉到本地缓存；版本没变就不重复下载 */
+  async function pullPhoto(m, row) {
+    if (row.photo_url) {
+      if (!m.photoId || m.photoVer !== row.photo_ver) {
+        const blob = await fetchPhoto(row.photo_url, row.photo_ver);
+        if (blob) {
+          const pid = 'p_' + row.id;
+          await DB.putPhoto(pid, blob);
+          m.photoId = pid;
+        }
+      }
+    } else if (m.photoId && m.photoVer) {
+      /* 服务端已经没有这张图了（别的设备删的），本地跟着清掉 */
+      await DB.deletePhoto(m.photoId);
+      m.photoId = null;
+    }
+    m.photoVer = row.photo_ver || null;
   }
 
   function cloudTime(row) {
@@ -329,16 +366,13 @@
     if (row.note != null) local.notes = row.note;
     const a = parseAnalysis(row.analysis);
     if (a) local.analysis = a;
-    if (!local.photoId && row.photo && String(row.photo).startsWith('data:')) {
-      const blob = DB.dataURLtoBlob(row.photo);
-      if (blob) { local.photoId = 'p_' + row.id; await DB.putPhoto(local.photoId, blob); }
-    }
+    await pullPhoto(local, row);
     local.updatedAt = at;
   }
 
   async function pushOne(m) {
-    /* 有照片时把 Blob 转 dataURL 一并推到云端备份 */
-    if (m.photoId && !m._photoData) {
+    /* 本机有照片、服务端还没有（或换过图）→ 这一趟才把图带上 */
+    if (m.photoId && m.photoVer == null && !m._photoData) {
       const blob = await DB.getPhoto(m.photoId);
       if (blob) m._photoData = await DB.blobToDataURL(blob);
     }
@@ -347,9 +381,13 @@
       ? await C.db.updateMistake(m.cloudId, payload)
       : await C.db.createMistake(payload);
     if (r.error) return { ok: false, error: r.error.message || String(r.error) };
-    if (!m.cloudId && r.data && r.data[0]) {
-      m.cloudId = r.data[0].id;
-      await DB.putMistake({ ...m, cloudId: m.cloudId });
+    const row = r.data && r.data[0];
+    if (row) {
+      if (!m.cloudId) m.cloudId = row.id;
+      m.photoVer = row.photo_ver || null;
+      /* dataURL 可能几百 KB，留在内存对象里会被写进 IndexedDB，用完即弃 */
+      delete m._photoData;
+      await DB.putMistake({ ...m });
     }
     return { ok: true };
   }
@@ -362,11 +400,10 @@
   }
 
   /* ---------- 试卷同步 ----------
-     papers 表列：id / owner_id / owner_name / title / mistake_ids(jsonb) /
-     config(jsonb) / created_at / updated_at
+     papers 表列：id / title / mistake_ids(json) / items(json) / config(json) /
+     created_at / updated_at
      试卷里引用的是本机 id，上传前必须换成 cloudId，否则另一台设备对不上题。
-     相似题是快照，不依赖题目存在，fromId 能映射就带上、映射不到留空。
-     items 一起塞进 config，不用改表结构。 */
+     相似题是快照，不依赖题目存在，fromId 能映射就带上、映射不到留空。 */
   async function pushPaper(p) {
     const items = normItems(p);
     const cloudIds = [];
@@ -395,9 +432,9 @@
     }
     const payload = {
       title: p.title || '未命名试卷',
-      owner_name: (S.user && (S.user.name || S.user.email || S.user.phone)) || null,
       mistake_ids: cloudIds,
-      config: { subject: p.subject || '综合', withAnswers: !!p.withAnswers, items: cloudItems },
+      items: cloudItems,
+      config: { subject: p.subject || '综合', withAnswers: !!p.withAnswers },
       updated_at: new Date(p.updatedAt || p.createdAt || Date.now()).toISOString()
     };
     const r = p.cloudId
@@ -411,7 +448,7 @@
     return { ok: true };
   }
 
-  /* 云端 cloudId → 本机 mistake id；映射不到的（题被删/没同步）直接丢 */
+  /* cloudId → 本机 mistake id；映射不到的（题被删/没同步）直接丢 */
   function toLocalIds(cloudIds) {
     return (cloudIds || []).map((cid) => {
       const m = S.mistakes.find((x) => String(x.cloudId) === String(cid));
@@ -419,8 +456,7 @@
     }).filter(Boolean);
   }
 
-  /* 云端 items → 本机 items。原题映射不到就丢；相似题是快照，永远保留。
-     老试卷没有 items，退回用 mistake_ids。 */
+  /* 云端 items → 本机 items。原题映射不到就丢；相似题是快照，永远保留 */
   function toLocalItems(cloudItems, fallbackIds) {
     if (!Array.isArray(cloudItems) || !cloudItems.length) {
       return (fallbackIds || []).map((id) => ({ type: 'mistake', id }));
@@ -459,7 +495,7 @@
       const at = cloudTime(row);
       const cfg = row.config || {};
       const ids = toLocalIds(row.mistake_ids);
-      const items = toLocalItems(cfg.items, ids);
+      const items = toLocalItems(row.items, ids);
       const local = S.papers.find((p) => String(p.cloudId) === String(row.id));
       if (local) {
         if (at > (local.updatedAt || 0)) {
@@ -512,10 +548,12 @@
     return { pulled, pushed, errs };
   }
 
-  /* 双向同步：先拉（云端较新的覆盖本地）→ 再推（本地较新的或云端没有的）
-     顺序不能反：先推会把本机旧副本盖掉另一台设备刚写的内容。 */
-  async function sync() {
-    if (!S.user) { UI.toast('登录后才能同步云端', 'warn'); return; }
+  /* 双向同步：先拉（NAS 较新的覆盖本地）→ 再推（本地较新的或 NAS 没有的）
+     顺序不能反：先推会把本机旧副本盖掉另一台设备刚写的内容。
+     opts.silent = true 时成功不弹提示（自动同步用，避免每存一道题弹一次）。 */
+  async function sync(opts) {
+    const silent = !!(opts && opts.silent);
+    if (!S.user) { if (!silent) UI.toast('未连接 NAS，无法同步', 'warn'); return; }
     if (S.syncing) return;
     S.syncing = true; emit();
     let pulled = 0, pushed = 0, pulledP = 0, pushedP = 0;
@@ -547,9 +585,9 @@
           id: uid('m_'),
           cloudId: row.id,
           subject: row.subject || '其他',
-          title: row.title || '云端错题',
+          title: row.title || 'NAS 错题',
           content: row.content || '',
-          source: row.source || '云端',
+          source: row.source || 'NAS',
           status: row.status || '待复习',
           photoId: null,
           analysis: parseAnalysis(row.analysis),
@@ -557,10 +595,7 @@
           createdAt: row.created_at ? new Date(row.created_at).getTime() : (at || Date.now()),
           updatedAt: at || Date.now()
         };
-        if (row.photo && String(row.photo).startsWith('data:')) {
-          const blob = DB.dataURLtoBlob(row.photo);
-          if (blob) { item.photoId = 'p_' + row.id; await DB.putPhoto(item.photoId, blob); }
-        }
+        await pullPhoto(item, row);
         await DB.putMistake(item);
         S.mistakes.push(item);
         pulled++;
@@ -602,7 +637,7 @@
       S.lastSync = Date.now();
       if (errs.length) {
         UI.toast('同步未完成：' + errs[0], 'err');
-      } else {
+      } else if (!silent) {
         UI.toast('同步完成 · 错题 拉取 ' + pulled + ' / 上传 ' + pushed +
           ' · 试卷 拉取 ' + pulledP + ' / 上传 ' + pushedP);
       }
@@ -613,13 +648,23 @@
     }
   }
 
+  /* 自动同步：写操作后延迟合并执行，避免连续保存时反复整表拉取 */
+  let syncTimer = null;
+  function queueSync(delay) {
+    if (syncTimer) clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      sync({ silent: true });
+    }, delay || 900);
+  }
+
   window.Store = {
     S, init, rescan, emit, sub(fn) { subs.push(fn); return () => { const i = subs.indexOf(fn); if (i >= 0) subs.splice(i, 1); }; },
     addMistake, updateMistake, removeMistake,
     attachPhoto, compressImage,
     toggleSelect, selectIds, clearSelection,
     createPaper, deletePaper, togglePaperAnswers, normItems,
-    filtered, stats, sync, pushOne,
+    filtered, stats, sync, queueSync, pushOne,
     setFilter(k, v) { S.filters[k] = v; emit(); },
     /* 只改当前选中，不触发全局重绘（由调用方决定手机跳页 / 宽屏局部刷新） */
     setCurrent(id) { S.currentId = id; },
