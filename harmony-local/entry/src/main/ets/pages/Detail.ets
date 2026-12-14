@@ -22,18 +22,19 @@ struct Detail {
   @State busy: boolean = false;
   @State busyText: string = '';
   private data: Mistake | null = null;
-  private id: string = '';
+  // 别叫 id：ArkUI 的 CustomComponent 自带 id 属性（通用属性方法），会撞类型
+  private mistakeId: string = '';
 
   aboutToAppear(): void {
     const p = router.getParams() as DetailParams;
     if (p !== null && p !== undefined) {
-      this.id = p.id;
+      this.mistakeId = p.id;
     }
     this.load();
   }
 
   private load(): void {
-    this.data = Store.instance.findMistake(this.id);
+    this.data = Store.instance.findMistake(this.mistakeId);
     this.rev++;
   }
 

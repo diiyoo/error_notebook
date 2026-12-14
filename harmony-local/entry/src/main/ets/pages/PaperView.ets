@@ -15,19 +15,20 @@ struct PaperView {
   @State rev: number = 0;
   @State showAnswer: boolean = false;
   private data: Paper | null = null;
-  private id: string = '';
+  // 别叫 id：ArkUI 的 CustomComponent 自带 id 属性（通用属性方法），会撞类型
+  private recordId: string = '';
 
   aboutToAppear(): void {
     const p = router.getParams() as PaperParams;
     if (p !== null && p !== undefined) {
-      this.id = p.id;
+      this.recordId = p.id;
     }
     this.load();
   }
 
   private load(): void {
     for (const p of Store.instance.papers) {
-      if (p.id === this.id) {
+      if (p.id === this.recordId) {
         this.data = p;
         break;
       }
