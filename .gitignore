@@ -1,9 +1,9 @@
 # ── 运行时数据：真实错题库与照片，绝不入库 ──
-data/
-cuoti.db
+/data/
+/photos/
+/cuoti.db
 *.db-wal
 *.db-shm
-photos/
 
 # ── 鸿蒙构建缓存与产物 ──
 harmony/.hvigor/
