@@ -20,7 +20,7 @@ error_notebook/
 ├─ harmony/             鸿蒙 ArkWeb 壳（用 DevEco Studio 打开）
 │  ├─ entry/src/main/ets/pages/Index.ets   ← NAS_URL 在这里改
 │  └─ README.md                            壳的构建 / 签名说明
-├─ harmony-local/       纯本地鸿蒙版：原生 ArkUI，不需要任何服务器
+├─ harmony-local/       纯本地鸿蒙版：同一套 web/ 装进 ArkWeb 壳，数据存手机本地
 │  └─ README.md                            构建、AI 配置、数据位置
 └─ LICENSE              PolyForm Noncommercial License 1.0.0
 ```
@@ -32,11 +32,12 @@ error_notebook/
 | | 本目录的 NAS 版 + `harmony/` 壳 | `harmony-local/` |
 |---|---|---|
 | 需要 NAS | 需要 | **不需要** |
-| 数据在哪 | 你的服务器 | 手机本地 |
+| 数据在哪 | 你的服务器 | 手机本地（IndexedDB） |
 | 多设备同一份数据 | 有 | 没有 |
 | 适合 | 家里有常开 NAS、想手机电脑共用 | 只有手机、不想折腾服务器 |
 
-两边功能一致（拍题 / 错题本 / AI 解析 / 组卷 / 导出），下面主要讲 NAS 版；纯本地版见
+两边**界面完全一致**——纯本地版就是把 `web/` 原样打进 App，把数据层换成本机 IndexedDB，
+AI 由用户自填 OpenAI 兼容接口。下面主要讲 NAS 版；纯本地版见
 [`harmony-local/README.md`](harmony-local/README.md)。
 
 ---
