@@ -216,13 +216,22 @@ export struct BooksPage {
         router.pushUrl({ url: 'pages/Detail', params: route });
       })
 
-      Checkbox({ name: m.id, group: 'sel' })
-        .select(this.selected.includes(m.id))
-        .selectedColor(Palette.primary)
-        .onChange(() => {
+      // 不用 Checkbox：它的 .select() 变化会反过来触发 onChange，
+      // 清空选中后回列表时会把它又勾回去（State changed during render）。
+      // 用一个纯展示的圆点，点击只由 out 侧的 onClick 驱动。
+      Text(this.selected.includes(m.id) ? '✓' : '')
+        .fontSize(14)
+        .fontColor('#FFFFFF')
+        .textAlign(TextAlign.Center)
+        .width(24)
+        .height(24)
+        .borderRadius(12)
+        .border({ width: 1.5, color: Palette.primary })
+        .backgroundColor(this.selected.includes(m.id) ? Palette.primary : '#00000000')
+        .margin({ left: 10 })
+        .onClick(() => {
           this.toggle(m.id);
         })
-        .margin({ left: 8 })
     }
     .width('100%')
     .padding(14)
